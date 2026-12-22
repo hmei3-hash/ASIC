@@ -1,6 +1,6 @@
 """Input sequences for power.py: one block per cycle of Gaussian K or V through the codec.
 
-    stimulus.py KVC_DIR OUT_DIR
+    stimulus.py OUT_DIR
 """
 import json
 import sys
@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 root = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(root / "model"), str(Path(sys.argv[1]) / "model")]
+sys.path[:0] = [str(root / "model"), str(root.parent / "model")]
 import kva_model as kva
 import kvc_model as kvc
 
@@ -23,7 +23,7 @@ def pack(values, bits):
 def write(name, const, cycle):
     cycles = [{"rst_n": 0}, {"rst_n": 0}, {"clear": 1}] + [dict(cycle(i), in_valid=1) for i in range(WARMUP + CYCLES)]
     data = {"const": dict(const, rst_n=1), "cycles": cycles, "skip": WARMUP}
-    (Path(sys.argv[2]) / f"{name}.json").write_text(json.dumps(data))
+    (Path(sys.argv[1]) / f"{name}.json").write_text(json.dumps(data))
 
 
 rng = np.random.default_rng(3)

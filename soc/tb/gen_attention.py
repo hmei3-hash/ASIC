@@ -3,7 +3,7 @@
 Prints the vectors, and on stderr how far the engine's output is from attention on the same
 K and V without compression, next to the loss of the codec alone.
 
-    gen_attention.py KVC_DIR SEED ROUNDS
+    gen_attention.py SEED ROUNDS
 """
 import sys
 from pathlib import Path
@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 root = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(root / "model"), str(Path(sys.argv[1]) / "model")]
+sys.path[:0] = [str(root / "model"), str(root.parent / "model")]
 import kva_model as kva
 import kvc_model as kvc
 from gen_vectors import pack
@@ -42,10 +42,10 @@ def relative(x, ref):
     return np.sqrt(((x - ref) ** 2).sum() / (ref ** 2).sum())
 
 
-rng = np.random.default_rng(int(sys.argv[2]))
+rng = np.random.default_rng(int(sys.argv[1]))
 signs = np.asarray(kvc.SIGNS).astype(np.int64)
 f64 = lambda b: kvc.from_bf16(b).astype(np.float64)
-for r in range(int(sys.argv[3])):
+for r in range(int(sys.argv[2])):
     km, vm = [(4, 2), (3, 3), (4, 3)][r % 3]
     first, n = int(rng.integers(0, 40)), int(rng.integers(100, 900))
     k, v = rng.normal(size=(2, first + n, 128))

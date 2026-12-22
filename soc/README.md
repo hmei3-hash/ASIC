@@ -1,22 +1,39 @@
 # Inference SoC
 
-A Transformer inference SoC built around the KV cache codec (`kvc`). It has a Linux host CPU,
-an array of matrix/vector tiles, and one codec in each tile, so the on-chip network and the
-external memory both carry compressed KV data.
+A Transformer inference SoC built around the KV cache codec (`kvc`, at the top of this
+repository). It has a Linux host CPU, an array of matrix/vector tiles, and one KV unit in each
+tile, so the on-chip network and the external memory both carry compressed KV data.
 
 The architecture and the reasons behind it: https://claude.ai/artifact/BQz1wNR9ys2USfSzFbNHvL
 
-`model/soc_model.py` is the performance model behind the numbers in that document. It needs
-only Python 3.
+## Performance model
 
     cd soc/model
     python3 soc_model.py
     python3 -m unittest
 
-`model/compressed_attention.py` checks that attention can run directly on the codec's output,
-without decompressing it. It needs numpy and the codec's reference model:
+Only needs Python 3. The numbers are upper bounds: memory, KV units, matrix units and network are
+assumed to overlap perfectly.
 
-    python3 compressed_attention.py --kvc-dir DIR    # DIR holds kvc_model.py
+## Direct attention engine (`kva`)
 
-The performance model gives upper bounds: it assumes memory, decoders, matrix units and network overlap
-perfectly. It says nothing about output quality at a given KV compression ratio.
+`rtl/kva_top.sv` computes attention for four queries on compressed blocks, one block per cycle,
+without decompressing them. The codec's transform is orthogonal, so the engine transforms each
+query once, takes dot products with the stored K codes, sums the stored V codes with the attention
+weights, and transforms each sum back once. Softmax is done outside.
+
+- K blocks may use 2, 3 or 4 bits per value, V blocks 2 or 3. Heads have 128 dimensions.
+- If the codec subtracts a static mean, K needs no correction as long as every K in the softmax,
+  raw ones included, has the mean subtracted: the missing term is the same for all tokens. Add the
+  mean of V to the output once.
+- Results are too large by a constant per mode, `LEVEL_SCALE` in `model/kva_model.py`; fold it into
+  the softmax and output scales.
+
+`model/kva_model.py` is the bit-exact definition.
+
+    soc/tb/run.sh        # engine alone, random and corner cases, random back-pressure
+    soc/tb/run_kvc.sh    # behind the codec's code reader, from packed memory words
+    LIB=cells.lib SV2V=sv2v STA=sta soc/syn/run.sh OUT_DIR    # area, delay and energy
+
+The tests need Verilator, numpy and a C++ compiler. `syn/run.sh` also maps the conventional
+alternative, the codec's decompressor followed by BF16 lanes, for comparison.
