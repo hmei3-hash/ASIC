@@ -1,0 +1,184 @@
+"""First-order performance model of the inference SoC, with and without the KV codec.
+
+One decode step reads every weight it touches once (shared by the batch) and the
+whole KV cache of every sequence. A step takes as long as its slowest resource:
+external memory, KV decoders, matrix units or the on-chip network. All four are
+assumed to overlap perfectly, so results are upper bounds, not cycle counts.
+
+    python3 soc_model.py            print every table
+    python3 soc_model.py --json F   also write the numbers to F
+"""
+import argparse
+import json
+from dataclasses import dataclass, replace
+
+GB = 1e9
+BLOCK_VALUES = 128
+RAW_BLOCK_BYTES = 256          # 128 BF16 values
+KVC_PORT_BYTES = 64            # memory-side port of kvc_top, per cycle
+
+
+@dataclass(frozen=True)
+class Model:
+    name: str
+    layers: int
+    heads: int
+    kv_heads: int
+    head_dim: int
+    params: float              # all weights held in memory
+    dense_params: float        # weights read on every step
+    expert_params: float = 0   # MoE: weights of all experts in all layers
+    experts: int = 0           # MoE: experts per layer; 0 for dense models
+    experts_used: int = 0      # experts used per token per layer
+
+    @property
+    def kv_values(self):
+        """Values appended to the cache per token, K and V together."""
+        return 2 * self.layers * self.kv_heads * self.head_dim
+
+    def params_read(self, batch):
+        """Expected distinct weights read per step, with uniform expert routing."""
+        if not self.experts:
+            return self.dense_params
+        hit = 1 - (1 - self.experts_used / self.experts) ** batch
+        return self.dense_params + self.expert_params * hit
+
+    @property
+    def params_per_token(self):
+        if not self.experts:
+            return self.dense_params
+        return self.dense_params + self.expert_params * self.experts_used / self.experts
+
+
+@dataclass(frozen=True)
+class Codec:
+    """k_bytes and v_bytes are the stored size of a 128-value block."""
+    name: str
+    k_bytes: float
+    v_bytes: float
+    in_tile: bool = True       # decode beside the matrix unit, not at the memory controller
+    hardware: bool = True      # needs a decoder that emits one block per cycle
+
+    @property
+    def ratio(self):
+        return 2 * RAW_BLOCK_BYTES / (self.k_bytes + self.v_bytes)
+
+
+@dataclass(frozen=True)
+class Soc:
+    name: str
+    tiles: int
+    macs: int                  # BF16 MACs per tile per cycle
+    ghz: float
+    mem_gbs: float             # peak external bandwidth
+    mem_gb: float
+    mem_eff: float = 0.85      # achievable share of peak bandwidth
+    mac_eff: float = 0.80      # achievable share of peak MACs
+    noc_bytes: int = 64        # network port of a tile, per cycle
+
+    @property
+    def tflops(self):
+        return 2 * self.tiles * self.macs * self.ghz / 1e3
+
+
+# Published configurations. dense_params leaves out the input embedding when it is a separate table.
+LLAMA_8B = Model("Llama-3.1-8B", 32, 32, 8, 128, 8.03e9, 7.50e9)
+QWEN3_30B_A3B = Model("Qwen3-30B-A3B", 48, 32, 4, 128, 30.5e9, 1.23e9, 28.99e9, 128, 8)
+
+RAW = Codec("BF16, no compression", 256, 256, hardware=False)
+LOSSLESS = Codec("lossless 1.33x", 192, 192)
+INT8 = Codec("8-bit 2x", 128, 128, hardware=False)
+KVC_44 = Codec("kvc K4 V4 (3.88x)", 66, 66)
+KVC_33 = Codec("kvc K3 V3 (5.12x)", 50, 50)
+KVC_42 = Codec("kvc K4 V2 (5.12x)", 66, 34)
+CODECS = (RAW, LOSSLESS, INT8, KVC_44, KVC_33, KVC_42)
+
+# One HBM4 stack (2 TB/s, JESD270-4) and a 256-bit LPDDR5X-8533 board.
+SOC_HBM = Soc("H1: 1x HBM4", 32, 1024, 1.0, 2048, 48)
+SOC_LPDDR = Soc("L1: LPDDR5X-256", 4, 1024, 1.0, 273, 64)
+
+WEIGHT_BYTES = 1.0             # 8-bit weights
+
+
+def kv_bytes_per_token(m, c):
+    return m.kv_values / BLOCK_VALUES * (c.k_bytes + c.v_bytes) / 2
+
+
+def max_batch(s, m, c, ctx, reserve=0.05):
+    room = s.mem_gb * GB * (1 - reserve) - m.params * WEIGHT_BYTES
+    return max(0, int(room // (kv_bytes_per_token(m, c) * ctx)))
+
+
+def step(s, m, c, ctx, batch):
+    """Seconds each resource needs for one decode step of `batch` sequences at context `ctx`."""
+    cyc = s.ghz * 1e9
+    blocks = m.kv_values / BLOCK_VALUES * ctx * batch
+    kv = kv_bytes_per_token(m, c) * ctx * batch
+    weights = m.params_read(batch) * WEIGHT_BYTES
+    writes = kv_bytes_per_token(m, c) * batch
+    on_noc = kv if c.in_tile else blocks * RAW_BLOCK_BYTES
+    # Every query head in a group multiplies the same K or V block.
+    kv_macs = blocks * BLOCK_VALUES * m.heads / m.kv_heads
+    macs = kv_macs + m.params_per_token * batch
+    # A decoder emits one block per cycle, or less if its memory port is the limit.
+    port = blocks / 2 * (max(1, c.k_bytes / KVC_PORT_BYTES) + max(1, c.v_bytes / KVC_PORT_BYTES))
+    t = {
+        "memory": (kv + weights + writes) / (s.mem_gbs * GB * s.mem_eff),
+        "decoder": port / (s.tiles * cyc) if c.hardware else 0.0,
+        "matrix": macs / (s.tiles * s.macs * cyc * s.mac_eff),
+        "network": (on_noc + weights) / (s.tiles * s.noc_bytes * cyc),
+    }
+    return t, kv / (kv + weights + writes)
+
+
+def run(s, m, c, ctx, batch):
+    t, share = step(s, m, c, ctx, batch)
+    limit = max(t, key=t.get)
+    return {"soc": s.name, "model": m.name, "codec": c.name, "ctx": ctx, "batch": batch,
+            "tok_s": batch / t[limit], "tok_s_user": 1 / t[limit], "limit": limit, "kv_share": share,
+            "ms": {k: v * 1e3 for k, v in t.items()}}
+
+
+def best_batch(s, m, c, ctx, min_user_rate):
+    """Largest throughput that fits in memory and keeps every user at min_user_rate."""
+    rows = [run(s, m, c, ctx, b) for b in range(1, max_batch(s, m, c, ctx) + 1)]
+    rows = [r for r in rows if r["tok_s_user"] >= min_user_rate]
+    return max(rows, key=lambda r: r["tok_s"], default=None)
+
+
+def show(title, rows):
+    print(f"\n{title}")
+    for r in rows:
+        ms = "  ".join(f"{k} {v:6.2f}" for k, v in r["ms"].items())
+        print(f"  {r['model']:14s} {r['codec']:21s} ctx {r['ctx']:6d} batch {r['batch']:3d}  "
+              f"{r['tok_s']:7.0f} tok/s  {r['tok_s_user']:6.1f} per user  KV {r['kv_share']:4.0%}  "
+              f"limit {r['limit']:7s} | ms: {ms}")
+
+
+def tables():
+    out = {}
+    out["same_batch"] = [run(SOC_HBM, m, c, 32768, 8) for m in (LLAMA_8B, QWEN3_30B_A3B) for c in CODECS]
+    out["best_batch"] = [r for s, m, ctx in ((SOC_HBM, LLAMA_8B, 32768), (SOC_HBM, LLAMA_8B, 131072),
+                                             (SOC_HBM, QWEN3_30B_A3B, 32768), (SOC_LPDDR, LLAMA_8B, 32768))
+                         for c in CODECS if (r := best_batch(s, m, c, ctx, 10 if s is SOC_HBM else 2))]
+    out["context"] = [run(SOC_HBM, LLAMA_8B, c, ctx, 8)
+                      for ctx in (2048, 8192, 32768, 65536) for c in (RAW, INT8, KVC_33)]
+    out["tiles"] = [dict(run(replace(SOC_HBM, tiles=n), LLAMA_8B, KVC_33, 32768, 32), tiles=n)
+                    for n in (8, 16, 24, 32, 40, 48, 64)]
+    out["placement"] = [run(SOC_HBM, LLAMA_8B, replace(KVC_33, in_tile=p, name=KVC_33.name + n), 32768, 32)
+                        for p, n in ((True, " in tile"), (False, " at memory"))]
+    return out
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--json")
+    args = ap.parse_args()
+    result = tables()
+    for s in (SOC_HBM, SOC_LPDDR):
+        print(f"{s.name}: {s.tiles} tiles, {s.tflops:.1f} TFLOPS BF16, {s.mem_gbs} GB/s, {s.mem_gb} GB")
+    for name, rows in result.items():
+        show(name, rows)
+    if args.json:
+        with open(args.json, "w") as f:
+            json.dump(result, f, indent=1)
