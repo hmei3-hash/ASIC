@@ -86,11 +86,14 @@ module kva_top
       eref  <= cmd_eref;
     end
 
-  always_ff @(posedge clk)
-    if (qc_write) begin
-      q_code[{query, qc_beat}*32*QW+:32*QW] <= qc_data;
-      q_exp[query*EW+:EW]                   <= qc_exp;
+  for (genvar q = 0; q < QUERIES; q++) begin : g_query
+    always_ff @(posedge clk)
+      if (qc_write && query == 2'(q)) q_exp[q*EW+:EW] <= qc_exp;
+    for (genvar b = 0; b < 4; b++) begin : g_beat
+      always_ff @(posedge clk)
+        if (qc_write && query == 2'(q) && qc_beat == 2'(b)) q_code[(q*4+b)*32*QW+:32*QW] <= qc_data;
     end
+  end
 
   kva_transform u_transform (
     .clk, .rst_n, .signs, .start(t_start), .drain(op == OP_DRAIN), .eref, .busy(t_busy),
