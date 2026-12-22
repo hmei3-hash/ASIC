@@ -29,7 +29,7 @@ table (one BF16 value per channel per layer, once per model) and any tokens stor
 |---|---|
 | `kvc_top.sv`, `kvc_top_fixed.sv` | the unit; the second ties the default signs and tables |
 | `kvc_bias.sv`, `kvc_bfadd.sv`, `kvc_ram.sv` | mean table and BF16 adders |
-| `kvc_encoder.sv`, `kvc_decoder.sv`, `kvc_wht.sv` | codec |
+| `kvc_encoder.sv`, `kvc_decoder.sv`, `kvc_wht.sv`, `kvc_max.sv` | codec |
 | `kvc_packer.sv` | blocks to 512-bit words, can append to a partly filled word |
 | `kvc_code_reader.sv`, `kvc_unpacker.sv` | words to header and codes, any run of blocks; usable alone |
 | `kvc_fifo2.sv` | two-entry FIFO that cuts the ready path |
@@ -47,3 +47,15 @@ allocate in multiples of 32 blocks to avoid padding. `mode` is coded 2, 3, 0 for
 Tests compare every output bit with the model, under random back-pressure, on synthetic data
 that covers Inf/NaN, underflow, saturation and cancellation. Real KV data can be used with
 `TRACES="K.bf16:<blocks per token> ..."`.
+
+## Results so far
+
+- **Function:** RTL matches the model bit for bit on synthetic data and on KV data from
+  Qwen2.5-1.5B and SmolLM2-1.7B.
+- **Latency without stalls:** about 23 cycles from the first raw block to the first memory word,
+  about 15 from the first memory word to the first raw block.
+- **Synthesis, pre-layout, sky130 HD, typical corner:** 5.2 mm2 or 1.38 M NAND2 equivalents,
+  without the two mean tables (32 x 2048 bits each). The slowest register-to-register logic is
+  4.3 ns, without wires, clock-to-output, setup or enable fan-out. This is a 130 nm process;
+  the clock rate in an advanced node has not been measured. Power has not been estimated.
+- **Not done:** formal proofs, place and route, FPGA, gate-level simulation.

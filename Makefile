@@ -21,6 +21,6 @@ lint:
 model:
 	python3 model/kvc_model.py
 synth:
-	syn/run.sh
+	LIB=$(LIB) syn/run.sh
 clean:
 	rm -rf $(BUILD)
