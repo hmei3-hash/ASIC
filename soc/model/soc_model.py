@@ -2,8 +2,9 @@
 
 One decode step reads every weight it touches once (shared by the batch) and the
 whole KV cache of every sequence. A step takes as long as its slowest resource:
-external memory, KV decoders, matrix units or the on-chip network. All four are
-assumed to overlap perfectly, so results are upper bounds, not cycle counts.
+external memory, the KV units (decoders or attention engines), the matrix units or
+the on-chip network. All four are assumed to overlap perfectly, so results are upper
+bounds, not cycle counts.
 
     python3 soc_model.py            print every table
     python3 soc_model.py --json F   also write the numbers to F
@@ -57,7 +58,8 @@ class Codec:
     k_bytes: float
     v_bytes: float
     in_tile: bool = True       # decode beside the matrix unit, not at the memory controller
-    hardware: bool = True      # needs a decoder that emits one block per cycle
+    hardware: bool = True      # needs a KV unit that takes one block per cycle
+    direct: bool = False       # attention runs on the codes in the KV unit, not in the matrix unit
 
     @property
     def ratio(self):
@@ -75,6 +77,7 @@ class Soc:
     mem_eff: float = 0.85      # achievable share of peak bandwidth
     mac_eff: float = 0.80      # achievable share of peak MACs
     noc_bytes: int = 64        # network port of a tile, per cycle
+    kv_queries: int = 4        # query heads a direct attention engine serves at once
 
     @property
     def tflops(self):
@@ -91,11 +94,12 @@ INT8 = Codec("8-bit 2x", 128, 128, hardware=False)
 KVC_44 = Codec("kvc K4 V4 (3.88x)", 66, 66)
 KVC_33 = Codec("kvc K3 V3 (5.12x)", 50, 50)
 KVC_42 = Codec("kvc K4 V2 (5.12x)", 66, 34)
-CODECS = (RAW, LOSSLESS, INT8, KVC_44, KVC_33, KVC_42)
+KVC_33_DIRECT = Codec("kvc K3 V3 direct", 50, 50, direct=True)
+CODECS = (RAW, LOSSLESS, INT8, KVC_44, KVC_33, KVC_42, KVC_33_DIRECT)
 
 # One HBM4 stack (2 TB/s, JESD270-4) and a 256-bit LPDDR5X-8533 board.
-SOC_HBM = Soc("H1: 1x HBM4", 32, 1024, 1.0, 2048, 48)
-SOC_LPDDR = Soc("L1: LPDDR5X-256", 4, 1024, 1.0, 273, 64)
+SOC_HBM = Soc("H1: 1x HBM4", 32, 512, 1.0, 2048, 48)
+SOC_LPDDR = Soc("L1: LPDDR5X-256", 4, 512, 1.0, 273, 64)
 
 WEIGHT_BYTES = 1.0             # 8-bit weights
 
@@ -118,17 +122,24 @@ def step(s, m, c, ctx, batch):
     writes = kv_bytes_per_token(m, c) * batch
     on_noc = kv if c.in_tile else blocks * RAW_BLOCK_BYTES
     # Every query head in a group multiplies the same K or V block.
-    kv_macs = blocks * BLOCK_VALUES * m.heads / m.kv_heads
+    group = m.heads // m.kv_heads
+    kv_macs = 0 if c.direct else blocks * BLOCK_VALUES * group
     macs = kv_macs + m.params_per_token * batch
-    # A decoder emits one block per cycle, or less if its memory port is the limit.
-    port = blocks / 2 * (max(1, c.k_bytes / KVC_PORT_BYTES) + max(1, c.v_bytes / KVC_PORT_BYTES))
+    # A KV unit takes one block per cycle, or less if its memory port is the limit.
+    passes = -(-group // s.kv_queries) if c.direct else 1
+    port = blocks / 2 * (max(passes, c.k_bytes / KVC_PORT_BYTES) + max(passes, c.v_bytes / KVC_PORT_BYTES))
     t = {
         "memory": (kv + weights + writes) / (s.mem_gbs * GB * s.mem_eff),
-        "decoder": port / (s.tiles * cyc) if c.hardware else 0.0,
+        "kv unit": port / (s.tiles * cyc) if c.hardware else 0.0,
         "matrix": macs / (s.tiles * s.macs * cyc * s.mac_eff),
         "network": (on_noc + weights) / (s.tiles * s.noc_bytes * cyc),
     }
     return t, kv / (kv + weights + writes)
+
+
+def prefill_seconds(s, m, ctx):
+    """Lower bound for reading one prompt: weight multiplications only, matrix units fully shared."""
+    return ctx * m.params_per_token / (s.tiles * s.macs * s.ghz * 1e9 * s.mac_eff)
 
 
 def run(s, m, c, ctx, batch):
@@ -163,10 +174,12 @@ def tables():
                          for c in CODECS if (r := best_batch(s, m, c, ctx, 10 if s is SOC_HBM else 2))]
     out["context"] = [run(SOC_HBM, LLAMA_8B, c, ctx, 8)
                       for ctx in (2048, 8192, 32768, 65536) for c in (RAW, INT8, KVC_33)]
-    out["tiles"] = [dict(run(replace(SOC_HBM, tiles=n), LLAMA_8B, KVC_33, 32768, 32), tiles=n)
+    out["tiles"] = [dict(run(replace(SOC_HBM, tiles=n), LLAMA_8B, KVC_33_DIRECT, 32768, 32), tiles=n)
                     for n in (8, 16, 24, 32, 40, 48, 64)]
     out["placement"] = [run(SOC_HBM, LLAMA_8B, replace(KVC_33, in_tile=p, name=KVC_33.name + n), 32768, 32)
                         for p, n in ((True, " in tile"), (False, " at memory"))]
+    out["matrix_size"] = [dict(run(replace(SOC_HBM, macs=n), LLAMA_8B, c, 32768, 37), macs=n)
+                          for n in (256, 512, 1024) for c in (KVC_33, KVC_33_DIRECT)]
     return out
 
 
@@ -176,7 +189,8 @@ if __name__ == "__main__":
     args = ap.parse_args()
     result = tables()
     for s in (SOC_HBM, SOC_LPDDR):
-        print(f"{s.name}: {s.tiles} tiles, {s.tflops:.1f} TFLOPS BF16, {s.mem_gbs} GB/s, {s.mem_gb} GB")
+        print(f"{s.name}: {s.tiles} tiles, {s.tflops:.1f} TFLOPS BF16, {s.mem_gbs} GB/s, {s.mem_gb} GB, "
+              f"prefill of 32768 tokens on {LLAMA_8B.name} at least {prefill_seconds(s, LLAMA_8B, 32768):.1f} s")
     for name, rows in result.items():
         show(name, rows)
     if args.json:

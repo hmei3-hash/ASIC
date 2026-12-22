@@ -13,5 +13,10 @@ only Python 3.
     python3 soc_model.py
     python3 -m unittest
 
-The model gives upper bounds: it assumes memory, decoders, matrix units and network overlap
+`model/compressed_attention.py` checks that attention can run directly on the codec's output,
+without decompressing it. It needs numpy and the codec's reference model:
+
+    python3 compressed_attention.py --kvc-dir DIR    # DIR holds kvc_model.py
+
+The performance model gives upper bounds: it assumes memory, decoders, matrix units and network overlap
 perfectly. It says nothing about output quality at a given KV compression ratio.

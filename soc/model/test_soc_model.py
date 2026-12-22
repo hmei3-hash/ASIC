@@ -1,6 +1,6 @@
 import unittest
 
-from soc_model import (BLOCK_VALUES, INT8, KVC_33, KVC_42, KVC_44, LLAMA_8B, QWEN3_30B_A3B, RAW,
+from soc_model import (BLOCK_VALUES, INT8, KVC_33, KVC_33_DIRECT, KVC_42, KVC_44, LLAMA_8B, QWEN3_30B_A3B, RAW,
                        SOC_HBM, kv_bytes_per_token, max_batch, step)
 
 
@@ -41,6 +41,10 @@ class SocModel(unittest.TestCase):
         far, _ = step(SOC_HBM, LLAMA_8B, replace(KVC_33, in_tile=False), 32768, 32)
         self.assertEqual(near["memory"], far["memory"])
         self.assertGreater(far["network"], 4 * near["network"])
+
+    def test_direct_attention_leaves_only_weights_to_the_matrix_unit(self):
+        t, _ = step(SOC_HBM, LLAMA_8B, KVC_33_DIRECT, 32768, 32)
+        self.assertAlmostEqual(t["matrix"], 32 * 7.5e9 / (32 * 512 * 1e9 * 0.8))
 
 
 if __name__ == "__main__":
