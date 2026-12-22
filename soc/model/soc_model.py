@@ -101,6 +101,7 @@ INT8 = Codec("8-bit 2x", 128, 128, hardware=False)
 KVC_44 = Codec("kvc K4 V4 (3.88x)", 66, 66)
 KVC_33 = Codec("kvc K3 V3 (5.12x)", 50, 50)
 KVC_42 = Codec("kvc K4 V2 (5.12x)", 66, 34)
+KVC_44_DIRECT = Codec("kvc K4 V4 direct", 66, 66, direct_k=True, direct_v=True)   # kva has no 4-bit V yet
 KVC_33_DIRECT = Codec("kvc K3 V3 direct", 50, 50, direct_k=True, direct_v=True)
 # Learned 128x128 orthogonal basis, 3.8 bits per value plus a 16-bit scale per block. K is stored with
 # its rotary rotation removed, so a query would need a different transform for every token: K has to
@@ -108,9 +109,10 @@ KVC_33_DIRECT = Codec("kvc K3 V3 direct", 50, 50, direct_k=True, direct_v=True)
 # The even K/V split is an assumption; only the sum affects memory.
 KLT_BYTES = (3.8 * BLOCK_VALUES + 16) / 8
 KLT = Codec("klt 4.1x", KLT_BYTES, KLT_BYTES, direct_v=True, inverse_macs=BLOCK_VALUES ** 2)
-# The same with the rotation left in K, so K is scored as codes too. Accuracy at this ratio is untested.
+# The same with the rotation left in K, so K is scored as codes too. Costs a further 2.4 points of
+# accuracy (95% CI 1.3 to 3.6) over 1,838 questions on Qwen2.5-1.5B and Llama-3.2-1B.
 KLT_ROTATED = Codec("klt 4.1x, K rotated", KLT_BYTES, KLT_BYTES, direct_k=True, direct_v=True)
-CODECS = (RAW, LOSSLESS, INT8, KVC_44, KVC_33, KVC_42, KVC_33_DIRECT, KLT, KLT_ROTATED)
+CODECS = (RAW, LOSSLESS, INT8, KVC_44, KVC_33, KVC_42, KVC_44_DIRECT, KVC_33_DIRECT, KLT, KLT_ROTATED)
 
 # One HBM4 stack (2 TB/s, JESD270-4) and a 256-bit LPDDR5X-8533 board.
 SOC_HBM = Soc("H1: 1x HBM4", 32, 512, 1.0, 2048, 48)
