@@ -15,6 +15,12 @@ The architecture and the reasons behind it: https://claude.ai/artifact/BQz1wNR9y
 Only needs Python 3. The numbers are upper bounds: memory, KV units, matrix units and network are
 assumed to overlap perfectly.
 
+The model covers two codec formats. The 5.12x one, with the Walsh-Hadamard transform, is what the
+RTL here implements; it lowers accuracy on reading questions by about 6 points on Qwen2.5-1.5B and
+Llama-3.2-1B. The 4.1x one (`KLT`), with a learned 128x128 basis, loses less but stores K without
+its rotary rotation. K then has to be decompressed, at 16,384 multiplications per block, and only V
+can be used as codes. There is no RTL for it.
+
 ## Direct attention engine (`kva`)
 
 `rtl/kva_top.sv` computes attention for four queries on compressed blocks, one block per cycle,

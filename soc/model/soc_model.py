@@ -59,7 +59,14 @@ class Codec:
     v_bytes: float
     in_tile: bool = True       # decode beside the matrix unit, not at the memory controller
     hardware: bool = True      # needs a KV unit that takes one block per cycle
-    direct: bool = False       # attention runs on the codes in the KV unit, not in the matrix unit
+    direct_k: bool = False     # K codes are scored in the KV unit, not decompressed for the matrix unit
+    direct_v: bool = False     # the same for the weighted sum of V
+    inverse_macs: int = 0      # multiplications to decompress one block; 0 if the transform only adds
+
+    @property
+    def decoded_share(self):
+        """Share of the blocks that are decompressed before attention."""
+        return 1 - (self.direct_k + self.direct_v) / 2
 
     @property
     def ratio(self):
@@ -94,8 +101,16 @@ INT8 = Codec("8-bit 2x", 128, 128, hardware=False)
 KVC_44 = Codec("kvc K4 V4 (3.88x)", 66, 66)
 KVC_33 = Codec("kvc K3 V3 (5.12x)", 50, 50)
 KVC_42 = Codec("kvc K4 V2 (5.12x)", 66, 34)
-KVC_33_DIRECT = Codec("kvc K3 V3 direct", 50, 50, direct=True)
-CODECS = (RAW, LOSSLESS, INT8, KVC_44, KVC_33, KVC_42, KVC_33_DIRECT)
+KVC_33_DIRECT = Codec("kvc K3 V3 direct", 50, 50, direct_k=True, direct_v=True)
+# Learned 128x128 orthogonal basis, 3.8 bits per value plus a 16-bit scale per block. K is stored with
+# its rotary rotation removed, so a query would need a different transform for every token: K has to
+# be decompressed and rotated again. V carries no rotation and can still be summed as codes.
+# The even K/V split is an assumption; only the sum affects memory.
+KLT_BYTES = (3.8 * BLOCK_VALUES + 16) / 8
+KLT = Codec("klt 4.1x", KLT_BYTES, KLT_BYTES, direct_v=True, inverse_macs=BLOCK_VALUES ** 2)
+# The same with the rotation left in K, so K is scored as codes too. Accuracy at this ratio is untested.
+KLT_ROTATED = Codec("klt 4.1x, K rotated", KLT_BYTES, KLT_BYTES, direct_k=True, direct_v=True)
+CODECS = (RAW, LOSSLESS, INT8, KVC_44, KVC_33, KVC_42, KVC_33_DIRECT, KLT, KLT_ROTATED)
 
 # One HBM4 stack (2 TB/s, JESD270-4) and a 256-bit LPDDR5X-8533 board.
 SOC_HBM = Soc("H1: 1x HBM4", 32, 512, 1.0, 2048, 48)
@@ -123,11 +138,12 @@ def step(s, m, c, ctx, batch):
     on_noc = kv if c.in_tile else blocks * RAW_BLOCK_BYTES
     # Every query head in a group multiplies the same K or V block.
     group = m.heads // m.kv_heads
-    kv_macs = 0 if c.direct else blocks * BLOCK_VALUES * group
+    kv_macs = blocks * c.decoded_share * BLOCK_VALUES * group
     macs = kv_macs + m.params_per_token * batch
     # A KV unit takes one block per cycle, or less if its memory port is the limit.
-    passes = -(-group // s.kv_queries) if c.direct else 1
-    port = blocks / 2 * (max(passes, c.k_bytes / KVC_PORT_BYTES) + max(passes, c.v_bytes / KVC_PORT_BYTES))
+    passes = -(-group // s.kv_queries)
+    port = blocks / 2 * (max(passes if c.direct_k else 1, c.k_bytes / KVC_PORT_BYTES)
+                         + max(passes if c.direct_v else 1, c.v_bytes / KVC_PORT_BYTES))
     t = {
         "memory": (kv + weights + writes) / (s.mem_gbs * GB * s.mem_eff),
         "kv unit": port / (s.tiles * cyc) if c.hardware else 0.0,
@@ -135,6 +151,13 @@ def step(s, m, c, ctx, batch):
         "network": (on_noc + weights) / (s.tiles * s.noc_bytes * cyc),
     }
     return t, kv / (kv + weights + writes)
+
+
+def inverse_macs_per_cycle(s, m, c, ctx, batch):
+    """Multipliers per tile that decompression keeps busy when it just keeps up with the other resources."""
+    t, _ = step(s, m, c, ctx, batch)
+    blocks = m.kv_values / BLOCK_VALUES * ctx * batch * c.decoded_share
+    return blocks * c.inverse_macs / (max(t.values()) * s.ghz * 1e9 * s.tiles)
 
 
 def prefill_seconds(s, m, ctx):
@@ -180,6 +203,8 @@ def tables():
                         for p, n in ((True, " in tile"), (False, " at memory"))]
     out["matrix_size"] = [dict(run(replace(SOC_HBM, macs=n), LLAMA_8B, c, 32768, 37), macs=n)
                           for n in (256, 512, 1024) for c in (KVC_33, KVC_33_DIRECT)]
+    out["klt_full_memory"] = [dict(run(s, LLAMA_8B, c, 32768, max_batch(s, LLAMA_8B, c, 32768)), macs=n)
+                              for n in (512, 768) for s in (replace(SOC_HBM, macs=n),) for c in (KLT, KLT_ROTATED)]
     return out
 
 
@@ -193,6 +218,10 @@ if __name__ == "__main__":
               f"prefill of 32768 tokens on {LLAMA_8B.name} at least {prefill_seconds(s, LLAMA_8B, 32768):.1f} s")
     for name, rows in result.items():
         show(name, rows)
+    wide = replace(SOC_HBM, macs=768)
+    batch = max_batch(wide, LLAMA_8B, KLT, 32768)
+    print(f"\n{KLT.name}, batch {batch}, {wide.macs} MACs per tile: decompressing K keeps "
+          f"{inverse_macs_per_cycle(wide, LLAMA_8B, KLT, 32768, batch):.0f} 8-bit multipliers busy per tile")
     if args.json:
         with open(args.json, "w") as f:
             json.dump(result, f, indent=1)

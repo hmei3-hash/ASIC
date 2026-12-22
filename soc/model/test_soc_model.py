@@ -1,7 +1,7 @@
 import unittest
 
-from soc_model import (BLOCK_VALUES, INT8, KVC_33, KVC_33_DIRECT, KVC_42, KVC_44, LLAMA_8B, QWEN3_30B_A3B, RAW,
-                       SOC_HBM, kv_bytes_per_token, max_batch, step)
+from soc_model import (BLOCK_VALUES, INT8, KLT, KVC_33, KVC_33_DIRECT, KVC_42, KVC_44, LLAMA_8B, QWEN3_30B_A3B, RAW,
+                       SOC_HBM, inverse_macs_per_cycle, kv_bytes_per_token, max_batch, step)
 
 
 class SocModel(unittest.TestCase):
@@ -45,6 +45,15 @@ class SocModel(unittest.TestCase):
     def test_direct_attention_leaves_only_weights_to_the_matrix_unit(self):
         t, _ = step(SOC_HBM, LLAMA_8B, KVC_33_DIRECT, 32768, 32)
         self.assertAlmostEqual(t["matrix"], 32 * 7.5e9 / (32 * 512 * 1e9 * 0.8))
+
+    def test_klt_decompresses_k_only(self):
+        self.assertAlmostEqual(KLT.ratio, 4.08, places=2)
+        t, _ = step(SOC_HBM, LLAMA_8B, KLT, 32768, 32)
+        k_blocks = 32 * 8 * 32768 * 32
+        tile_cycles = 32 * 1e9
+        self.assertAlmostEqual(t["matrix"], (k_blocks * 128 * 4 + 32 * 7.5e9) / (tile_cycles * 512 * 0.8))
+        self.assertAlmostEqual(inverse_macs_per_cycle(SOC_HBM, LLAMA_8B, KLT, 32768, 32),
+                               k_blocks * 128 * 128 / (max(t.values()) * tile_cycles))
 
 
 if __name__ == "__main__":
