@@ -10,7 +10,8 @@ expands it on the way back, one block of 128 BF16 values (2048 bits) per cycle.
 | 3 bit | 400 | **5.12x** |
 | 4 bit | 528 | 3.88x |
 
-Keys at 4 bits with values at 2 bits also averages 5.12x. These ratios exclude the static mean
+Keys at 4 bits with values at 2 bits also averages 5.12x. **Use 4 bits for both unless you have
+measured the quality of a lower rate on your model:** the 5x settings lose accuracy, see below. These ratios exclude the static mean
 table (one BF16 value per channel per layer, once per model) and any tokens stored raw.
 
 ## Codec
@@ -47,6 +48,22 @@ allocate in multiples of 32 blocks to avoid padding. `mode` is coded 2, 3, 0 for
 Tests compare every output bit with the model, under random back-pressure, on synthetic data
 that covers Inf/NaN, underflow, saturation and cancellation. Real KV data can be used with
 `TRACES="K.bf16:<blocks per token> ..."`.
+
+## Quality
+
+Accuracy change against uncompressed BF16 in percentage points, paired, with 95% intervals.
+About 4K tokens of context, static means subtracted, first 4 tokens stored raw, computed with
+the bit-exact model.
+
+| setting | model | reading (SQuAD) | retrieval |
+|---|---|---|---|
+| keys 4, values 2 bit, 5.1x | Qwen2.5-1.5B | -5.8 [-9.2, -2.8] | -17.5 |
+| keys 4, values 2 bit, 5.1x | Llama-3.2-1B | -6.7 [-9.7, -3.9] | not listed |
+| keys and values 4 bit, 3.9x | Qwen2.5-1.5B | -2.5 | -3.3 |
+
+For scale, KIVI-style 4-bit quantisation (3.7x) loses 2.1 and 2.4 points of reading on the two
+models. Without mean subtraction Qwen2.5 fails completely. Larger models, longer contexts and
+long-form reasoning have not been tested.
 
 ## Results so far
 
