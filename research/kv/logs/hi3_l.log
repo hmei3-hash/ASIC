@@ -1,0 +1,27 @@
+
+sens 57s
+eigh 260s energy in top 256/1024/4096: [0.88, 0.959, 0.996]
+eigh 272s energy in top 256/1024/4096: [0.669, 0.862, 0.984]
+cal saved
+steps {('tok', 10): 0.0911, ('tok', 20): 0.2527, ('tok', 50): 0.6093, ('dct', 20): 0.2483, ('dct', 32): 0.4065, ('dct', 50): 0.596}
+nonzero components per layer, K then V: [[267, 472, 494, 487, 496, 470, 419, 461, 485, 506, 494, 487, 485, 506, 463, 480], [506, 512, 512, 512, 512, 512, 512, 512, 512, 512, 512, 512, 512, 512, 512, 512]] of 512 | max bits 7
+per 128-block payload bits min/max: [(88, 387), (234, 619)]
+ready
+0 squad 4081 132s
+0 icl 4054 145s
+0 needle 3863 49s
+1 squad 4093 132s
+1 icl 4033 151s
+1 needle 3862 47s
+2 squad 4084 109s
+2 icl 4061 152s
+2 needle 3861 51s
+3 squad 4088 129s
+3 icl 4090 162s
+3 needle 3862 51s
+4 squad 4054 132s
+4 icl 4058 140s
+4 needle 3861 50s
+5 squad 4093 135s
+5 icl 4049 159s
+5 needle 3862 50s

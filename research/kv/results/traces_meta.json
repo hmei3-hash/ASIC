@@ -1,0 +1,146 @@
+[
+ {
+  "file": "Qwen2.5-1.5B_L0_K.bf16",
+  "mean_file": "Qwen2.5-1.5B_L0_K.mean.bf16",
+  "shape": [
+   1024,
+   256
+  ],
+  "heads": 2,
+  "head_dim": 128,
+  "max_abs_mean_over_std": 277.9,
+  "energy_in_mean": 0.998
+ },
+ {
+  "file": "Qwen2.5-1.5B_L0_V.bf16",
+  "mean_file": "Qwen2.5-1.5B_L0_V.mean.bf16",
+  "shape": [
+   1024,
+   256
+  ],
+  "heads": 2,
+  "head_dim": 128,
+  "max_abs_mean_over_std": 3.3,
+  "energy_in_mean": 0.239
+ },
+ {
+  "file": "Qwen2.5-1.5B_L14_K.bf16",
+  "mean_file": "Qwen2.5-1.5B_L14_K.mean.bf16",
+  "shape": [
+   1024,
+   256
+  ],
+  "heads": 2,
+  "head_dim": 128,
+  "max_abs_mean_over_std": 6.5,
+  "energy_in_mean": 0.369
+ },
+ {
+  "file": "Qwen2.5-1.5B_L14_V.bf16",
+  "mean_file": "Qwen2.5-1.5B_L14_V.mean.bf16",
+  "shape": [
+   1024,
+   256
+  ],
+  "heads": 2,
+  "head_dim": 128,
+  "max_abs_mean_over_std": 3.0,
+  "energy_in_mean": 0.134
+ },
+ {
+  "file": "Qwen2.5-1.5B_L27_K.bf16",
+  "mean_file": "Qwen2.5-1.5B_L27_K.mean.bf16",
+  "shape": [
+   1024,
+   256
+  ],
+  "heads": 2,
+  "head_dim": 128,
+  "max_abs_mean_over_std": 4.2,
+  "energy_in_mean": 0.504
+ },
+ {
+  "file": "Qwen2.5-1.5B_L27_V.bf16",
+  "mean_file": "Qwen2.5-1.5B_L27_V.mean.bf16",
+  "shape": [
+   1024,
+   256
+  ],
+  "heads": 2,
+  "head_dim": 128,
+  "max_abs_mean_over_std": 20.3,
+  "energy_in_mean": 0.066
+ },
+ {
+  "file": "SmolLM2-1.7B_L0_K.bf16",
+  "mean_file": "SmolLM2-1.7B_L0_K.mean.bf16",
+  "shape": [
+   1024,
+   2048
+  ],
+  "heads": 32,
+  "head_dim": 64,
+  "max_abs_mean_over_std": 6.6,
+  "energy_in_mean": 0.312
+ },
+ {
+  "file": "SmolLM2-1.7B_L0_V.bf16",
+  "mean_file": "SmolLM2-1.7B_L0_V.mean.bf16",
+  "shape": [
+   1024,
+   2048
+  ],
+  "heads": 32,
+  "head_dim": 64,
+  "max_abs_mean_over_std": 5.0,
+  "energy_in_mean": 0.08
+ },
+ {
+  "file": "SmolLM2-1.7B_L12_K.bf16",
+  "mean_file": "SmolLM2-1.7B_L12_K.mean.bf16",
+  "shape": [
+   1024,
+   2048
+  ],
+  "heads": 32,
+  "head_dim": 64,
+  "max_abs_mean_over_std": 12.1,
+  "energy_in_mean": 0.486
+ },
+ {
+  "file": "SmolLM2-1.7B_L12_V.bf16",
+  "mean_file": "SmolLM2-1.7B_L12_V.mean.bf16",
+  "shape": [
+   1024,
+   2048
+  ],
+  "heads": 32,
+  "head_dim": 64,
+  "max_abs_mean_over_std": 6.0,
+  "energy_in_mean": 0.096
+ },
+ {
+  "file": "SmolLM2-1.7B_L23_K.bf16",
+  "mean_file": "SmolLM2-1.7B_L23_K.mean.bf16",
+  "shape": [
+   1024,
+   2048
+  ],
+  "heads": 32,
+  "head_dim": 64,
+  "max_abs_mean_over_std": 31.7,
+  "energy_in_mean": 0.685
+ },
+ {
+  "file": "SmolLM2-1.7B_L23_V.bf16",
+  "mean_file": "SmolLM2-1.7B_L23_V.mean.bf16",
+  "shape": [
+   1024,
+   2048
+  ],
+  "heads": 32,
+  "head_dim": 64,
+  "max_abs_mean_over_std": 6.5,
+  "energy_in_mean": 0.218
+ }
+]

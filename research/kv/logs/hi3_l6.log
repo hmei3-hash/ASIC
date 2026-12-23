@@ -1,0 +1,23 @@
+
+steps {('tok', 8): 0.0569, ('tok', 10): 0.0911, ('tok', 20): 0.2527, ('tok', 50): 0.6093, ('dct', 20): 0.2483, ('dct', 32): 0.4065, ('dct', 50): 0.596}
+nonzero components per layer, K then V: [[267, 472, 494, 487, 496, 470, 419, 461, 485, 506, 494, 487, 485, 506, 463, 480], [506, 512, 512, 512, 512, 512, 512, 512, 512, 512, 512, 512, 512, 512, 512, 512]] of 512 | max bits 7
+per 128-block payload bits min/max: [(88, 387), (234, 619)]
+ready
+6 squad 4075 58s
+6 icl 4072 66s
+6 needle 3861 22s
+7 squad 4057 61s
+7 icl 4075 73s
+7 needle 3863 22s
+8 squad 4086 60s
+8 icl 4085 76s
+8 needle 3863 23s
+9 squad 4035 57s
+9 icl 4091 75s
+9 needle 3863 23s
+10 squad 4067 65s
+10 icl 4059 76s
+10 needle 3862 23s
+11 squad 4076 59s
+11 icl 4088 78s
+11 needle 3862 27s

@@ -1,0 +1,21 @@
+
+steps {('tok', 10): 0.0551, ('tok', 20): 0.1347, ('tok', 50): 0.2948, ('dct', 20): 0.1306, ('dct', 32): 0.2002, ('dct', 50): 0.2834}
+ready
+0 squad 4072 134s
+0 icl 4086 195s
+0 needle 3922 78s
+1 squad 4088 135s
+1 icl 4059 191s
+1 needle 3922 70s
+2 squad 4072 128s
+2 icl 4089 199s
+2 needle 3921 78s
+3 squad 4046 135s
+3 icl 4073 205s
+3 needle 3922 69s
+4 squad 4042 132s
+4 icl 4063 196s
+4 needle 3921 76s
+5 squad 4051 131s
+5 icl 4076 211s
+5 needle 3922 75s
