@@ -61,6 +61,7 @@ class Codec:
     hardware: bool = True      # needs a KV unit that takes one block per cycle
     direct_k: bool = False     # K codes are scored in the KV unit, not decompressed for the matrix unit
     direct_v: bool = False     # the same for the weighted sum of V
+    split_cycles: int = 0      # cycles per block if K and V have their own ports side by side; 0: one shared
     inverse_macs: int = 0      # multiplications to decompress one block; 0 if the transform only adds
 
     @property
@@ -108,10 +109,11 @@ KVC_33_DIRECT = Codec("kvc K3 V3 direct", 50, 50, direct_k=True, direct_v=True)
 # be decompressed and rotated again. V carries no rotation and can still be summed as codes.
 # The even K/V split is an assumption; only the sum affects memory.
 KLT_BYTES = (3.8 * BLOCK_VALUES + 16) / 8
-KLT = Codec("klt 4.1x", KLT_BYTES, KLT_BYTES, direct_v=True, inverse_macs=BLOCK_VALUES ** 2)
+KLT = Codec("klt 4.1x", KLT_BYTES, KLT_BYTES, direct_v=True, split_cycles=2, inverse_macs=BLOCK_VALUES ** 2)
+KLT_HALF = replace(KLT, name="klt 4.1x, 32 rows", split_cycles=4)   # half the decoder multipliers
 # The same with the rotation left in K, so K is scored as codes too. Costs a further 2.4 points of
 # accuracy (95% CI 1.3 to 3.6) over 1,838 questions on Qwen2.5-1.5B and Llama-3.2-1B.
-KLT_ROTATED = Codec("klt 4.1x, K rotated", KLT_BYTES, KLT_BYTES, direct_k=True, direct_v=True)
+KLT_ROTATED = Codec("klt 4.1x, K rotated", KLT_BYTES, KLT_BYTES, direct_k=True, direct_v=True, split_cycles=2)
 CODECS = (RAW, LOSSLESS, INT8, KVC_44, KVC_33, KVC_42, KVC_44_DIRECT, KVC_33_DIRECT, KLT, KLT_ROTATED)
 
 # One HBM4 stack (2 TB/s, JESD270-4) and a 256-bit LPDDR5X-8533 board.
@@ -146,6 +148,8 @@ def step(s, m, c, ctx, batch):
     passes = -(-group // s.kv_queries)
     port = blocks / 2 * (max(passes if c.direct_k else 1, c.k_bytes / KVC_PORT_BYTES)
                          + max(passes if c.direct_v else 1, c.v_bytes / KVC_PORT_BYTES))
+    if c.split_cycles:
+        port = blocks / 2 * c.split_cycles * max(passes if c.direct_k else 1, passes if c.direct_v else 1)
     t = {
         "memory": (kv + weights + writes) / (s.mem_gbs * GB * s.mem_eff),
         "kv unit": port / (s.tiles * cyc) if c.hardware else 0.0,
@@ -206,7 +210,7 @@ def tables():
     out["matrix_size"] = [dict(run(replace(SOC_HBM, macs=n), LLAMA_8B, c, 32768, 37), macs=n)
                           for n in (256, 512, 1024) for c in (KVC_33, KVC_33_DIRECT)]
     out["klt_full_memory"] = [dict(run(s, LLAMA_8B, c, 32768, max_batch(s, LLAMA_8B, c, 32768)), macs=n)
-                              for n in (512, 768) for s in (replace(SOC_HBM, macs=n),) for c in (KLT, KLT_ROTATED)]
+                              for n in (512, 768) for s in (replace(SOC_HBM, macs=n),) for c in (KLT, KLT_HALF, KLT_ROTATED)]
     return out
 
 

@@ -19,9 +19,9 @@ The model covers two codec formats. The 5.12x one, with the Walsh-Hadamard trans
 RTL here implements; it lowers accuracy on reading questions by about 6 points on Qwen2.5-1.5B and
 Llama-3.2-1B. The 4.1x one (`KLT`), with a learned 128x128 basis, loses less but stores K without
 its rotary rotation. K then has to be decompressed, at 16,384 multiplications per block, and only V
-can be used as codes. There is no RTL for it.
+can be used as codes. This is the format chosen for the next version.
 
-## Direct attention engine (`kva`)
+## Direct attention engine for the 5.12x format (`kva`)
 
 `rtl/kva_top.sv` computes attention for four queries on compressed blocks, one block per cycle,
 without decompressing them. The codec's transform is orthogonal, so the engine transforms each
@@ -37,9 +37,27 @@ weights, and transforms each sum back once. Softmax is done outside.
 
 `model/kva_model.py` is the bit-exact definition.
 
+## Weighted sum of V for the 4.1x format (`kva_vsum`)
+
+`rtl/kva_vsum.sv` sums the stored V codes with the attention weights of four queries, 64 components
+per cycle, so a block takes two cycles. K is decompressed by the codec instead.
+
+- The codec multiplies each sum by the step size of its component, applies the inverse transform
+  once per query, and adds the mean of V.
+- `headroom` is static per matrix; `headroom()` in the model computes it. Without it the codec's step
+  product clips: in a sum, a component with short codes can be the largest.
+- Weights are unsigned Q0.16 and are rounded, with the block scale, to 14 bits. Scale them so that
+  the largest weight of a pass is near 1, by a power of two, and subtract it from `out_exp`: the mean
+  is only right for weights that sum to 1.
+
+`model/kva_vsum_model.py` is the bit-exact definition.
+
+## Tests and synthesis
+
     soc/tb/run.sh        # engine alone, random and corner cases, random back-pressure
     soc/tb/run_kvc.sh    # behind the codec's code reader, from packed memory words
+    soc/tb/run_vsum.sh   # kva_vsum alone
     LIB=cells.lib SV2V=sv2v STA=sta soc/syn/run.sh OUT_DIR    # area, delay and energy
 
 The tests need Verilator, numpy and a C++ compiler. `syn/run.sh` also maps the conventional
-alternative, the codec's decompressor followed by BF16 lanes, for comparison.
+alternative for the 5.12x format, the codec's decompressor followed by BF16 lanes, for comparison.

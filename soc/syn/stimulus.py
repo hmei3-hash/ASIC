@@ -14,6 +14,8 @@ import kva_model as kva
 import kvc_model as kvc
 
 WARMUP, CYCLES = 20, 40
+# Bits per component in the 4.1x format, for each group of 8: 3.8 on average, most for the largest.
+WIDTHS = [8, 7, 6, 5, 5, 4, 4, 4, 3, 3, 3, 3, 2, 2, 1, 1]
 
 
 def pack(values, bits):
@@ -49,3 +51,12 @@ for mode in (4, 3, 2):
     write(f"lanes_v{mode}", {"is_v": 1, "eref": top(w_bf) + top(raw)}, data)
     side = "v" if mode == 2 else "k"
     write(f"decoder_{side}{mode}", dict(levels, cfg_signs=pack(signs, 1), in_mode=mode % 4, out_ready=1), block)
+
+# One beat of 64 components per cycle, two beats per block.
+width = np.repeat(WIDTHS, 8)
+top_code = 1 << (width - 1)
+comp = np.clip(np.floor(rng.normal(size=(n, 128)) * top_code / 2.5), -top_code, top_code - 1).astype(np.int64)
+scale = rng.integers(120, 124, size=n) << 8 | rng.integers(0, 256, size=n)
+write("vsum", {"eref": 123, "in_live": (1 << 64) - 1, "rd_valid": 0, "out_ready": 0, "rd_row": 0, "headroom": 0},
+      lambda i: {"in_half": i % 2, "in_header": int(scale[i // 2]), "in_weight": int(w_fix[i // 2]) * 0x10001,
+                 "in_codes": pack(comp[i // 2, 64 * (i % 2):][:64], 8)})

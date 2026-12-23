@@ -51,6 +51,7 @@ class SocModel(unittest.TestCase):
         t, _ = step(SOC_HBM, LLAMA_8B, KLT, 32768, 32)
         k_blocks = 32 * 8 * 32768 * 32
         tile_cycles = 32 * 1e9
+        self.assertAlmostEqual(t["kv unit"], 2 * k_blocks / tile_cycles)
         self.assertAlmostEqual(t["matrix"], (k_blocks * 128 * 4 + 32 * 7.5e9) / (tile_cycles * 512 * 0.8))
         self.assertAlmostEqual(inverse_macs_per_cycle(SOC_HBM, LLAMA_8B, KLT, 32768, 32),
                                k_blocks * 128 * 128 / (max(t.values()) * tile_cycles))

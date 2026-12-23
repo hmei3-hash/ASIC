@@ -44,6 +44,24 @@ def expression(func, conn):
     return func.replace("*", "&").replace("+", "|")
 
 
+def nets(m):
+    return sorted({b for x in m["cells"].values() for v in x["connections"].values() for b in v if isinstance(b, int)})
+
+
+def verilog(top, m, cells):
+    """Flat netlist: nets are n<bit>, cells u<index>."""
+    inputs = [b for p in m["ports"].values() if p["direction"] == "input" for b in p["bits"]]
+    known = set(inputs)
+    v = [f"module {top}({','.join(f'n{b}' for b in inputs)});"]
+    v += [f"input n{b};" for b in inputs]
+    v += [f"wire n{b};" for b in nets(m) if b not in known]
+    for i, x in enumerate(m["cells"].values()):
+        con = ",".join(f".{k}({f'n{b[0]}' if isinstance(b[0], int) else chr(49) + chr(39) + 'b' + ('1' if b[0] == '1' else '0')})"
+                       for k, b in x["connections"].items() if b)
+        v.append(f"{x['type']} u{i}({con});")
+    return "\n".join(v) + "\nendmodule\n"
+
+
 def main(net, lib, stim_file, sta, period=1.0):
     module = json.loads(Path(net).read_text())["modules"]
     (top, m), = [(k, v) for k, v in module.items() if v["cells"]]
@@ -120,15 +138,8 @@ def main(net, lib, stim_file, sta, period=1.0):
         text = "".join("".join(map(str, r)) for r in rows)
         out = subprocess.run([tmp / "s"], input=text, capture_output=True, text=True, check=True).stdout
 
-        used = sorted({b for x in m["cells"].values() for v in x["connections"].values() for b in v if isinstance(b, int)})
-        v = [f"module {top}({','.join(f'n{b}' for b in inputs)});"]
-        v += [f"input n{b};" for b in inputs]
-        v += [f"wire n{b};" for b in used if b not in set(inputs)]
-        for i, x in enumerate(m["cells"].values()):
-            con = ",".join(f".{k}({'n%d' % b[0] if isinstance(b[0], int) else chr(49) + chr(39) + 'b' + ('1' if b[0] == '1' else '0')})"
-                           for k, b in x["connections"].items() if b)
-            v.append(f"{x['type']} u{i}({con});")
-        (tmp / "net.v").write_text("\n".join(v) + "\nendmodule\n")
+        used = nets(m)
+        (tmp / "net.v").write_text(verilog(top, m, cells))
         # OpenSTA matches ports and instance pins by hierarchical name.
         half, vcd = int(period * 500), ["$timescale 1ps $end", "$scope module top $end"]
         vcd += [f"$var wire 1 s{b} n{b} $end" for b in inputs]
