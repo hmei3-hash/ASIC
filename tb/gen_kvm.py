@@ -32,6 +32,8 @@ def random_setup(rng):
         width = [np.sort(rng.integers(0, 9, 16))[::-1], np.full(16, rng.integers(1, 9)),
                  np.r_[rng.integers(1, 9), np.zeros(15, int)],
                  kvm.allocate(sd[None] ** 2, 3.8)[0]][kind].copy()
+        if m in (3, 7):     # the widest first beat there is: 66 bytes with G = 8
+            width = np.r_[np.full(8, 8), np.sort(rng.integers(0, 9, 8))[::-1]]
         width[0] = max(width[0], 1)
         mean = rng.normal(size=128) * sd.mean() * rng.choice([0, 1, 30])
         tables.append(kvm.make_table(basis, sd, mean, width, m < 4))

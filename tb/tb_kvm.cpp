@@ -31,7 +31,7 @@ struct Run {
 };
 struct Sum { uint32_t mat, half; int32_t exp; int32_t amp[128]; uint16_t want[128]; };
 struct Write { uint32_t off; vector<uint8_t> head, mem; };
-struct Read { uint32_t run, first, n; };
+struct Read { uint32_t run, first, n, shift; };  // shift: bytes the run is moved up in memory
 
 static FILE* file;
 template <class T> static void get(vector<T>& v, size_t n) {
@@ -77,10 +77,10 @@ int main(int argc, char** argv) {
   auto go = [&] { return rng() % 100 >= stall; };
   auto plan = [&] {
     vector<Read> v;
-    for (uint32_t i = 0; i < runs.size(); i++) v.push_back({i, 0, runs[i].n});
+    for (uint32_t i = 0; i < runs.size(); i++) v.push_back({i, 0, runs[i].n, uint32_t(rng() % 64)});
     for (int i = 0; i < atoi(argv[4]); i++) {
       uint32_t b = rng() % runs.size(), s = rng() % runs[b].n;
-      v.push_back({b, s, 1 + uint32_t(rng() % (runs[b].n - s))});
+      v.push_back({b, s, 1 + uint32_t(rng() % (runs[b].n - s)), uint32_t(rng() % 64)});
     }
     return v;
   };
@@ -120,9 +120,9 @@ int main(int argc, char** argv) {
   // One memory word of a read; bytes outside the read are junk the unit must ignore
   auto word = [&](const Read& q, size_t i, void* out) {
     const Run& r = runs[q.run];
-    size_t lo = r.at[q.first], hi = r.at[q.first + q.n], base = lo / 64 * 64 + i * 64;
+    size_t lo = r.at[q.first] + q.shift, hi = r.at[q.first + q.n] + q.shift, base = lo / 64 * 64 + i * 64;
     uint8_t w[64];
-    for (size_t k = 0; k < 64; k++) w[k] = (base + k >= lo && base + k < hi) ? r.mem[base + k] : rng();
+    for (size_t k = 0; k < 64; k++) w[k] = (base + k >= lo && base + k < hi) ? r.mem[base + k - q.shift] : rng();
     memcpy(out, w, 64);
     return base + 64 >= hi;
   };
@@ -150,14 +150,14 @@ int main(int argc, char** argv) {
     if (!d.rc_valid && rc < reads.size() && go()) {
       const Read& q = reads[rc];
       const Run& r = runs[q.run];
-      d.rc_valid = 1; d.rc_offset = r.at[q.first] % 64; d.rc_base = r.base; d.rc_len = r.len;
+      d.rc_valid = 1; d.rc_offset = (r.at[q.first] + q.shift) % 64; d.rc_base = r.base; d.rc_len = r.len;
       d.rc_first = (r.first + q.first) % r.len; d.rc_blocks = q.n; d.rc_rot = r.rot;
       d.rc_pos = r.pos + (r.first + q.first) / r.len;
     }
     if (!d.vc_valid && vc < creads.size() && go()) {
       const Read& q = creads[vc];
       const Run& r = runs[q.run];
-      d.vc_valid = 1; d.vc_offset = r.at[q.first] % 64; d.vc_base = r.base; d.vc_len = r.len;
+      d.vc_valid = 1; d.vc_offset = (r.at[q.first] + q.shift) % 64; d.vc_base = r.base; d.vc_len = r.len;
       d.vc_first = (r.first + q.first) % r.len; d.vc_blocks = q.n;
     }
     if (!d.mr_valid && rb < reads.size() && go()) { d.mr_valid = 1; d.mr_last = word(reads[rb], ri, d.mr_data.data()); }

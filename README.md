@@ -29,7 +29,8 @@ found and read alone. The unit issues no addresses and does not handle raw token
 
 ## RTL
 
-`kvm_top.sv` documents every port. Default size: 8 matrices on chip, 64 components decoded per
+`kvm_top.sv` documents every port; `docs/kvm-notes.md` (in Chinese) has the design reasons,
+known limits and next steps. Default size: 8 matrices on chip, 64 components decoded per
 cycle (`G=8`). `G=4` halves the decode matrix.
 
 | path | rate without stalls | latency |
@@ -65,9 +66,9 @@ Larger models, longer contexts and long-form reasoning have not been tested.
 
 - **Function:** RTL matches the model bit for bit, for `G=4` and `G=8`, at 0, 30 and 80% random
   stalls: random matrices and data with awkward values, and recorded KV data with calibrated
-  tables of both models. Of 12 bugs injected on purpose, 11 were caught; the other cannot
-  change an output.
-- **Synthesis, pre-layout, sky130 HD, typical corner:** 55.4 mm2 or 14.8 M NAND2 equivalents
+  tables of both models. `tb/mutate_kvm.py` injects
+  12 bugs one at a time and the tests catch all of them.
+- **Synthesis, pre-layout, sky130 HD, typical corner:** 55.5 mm2 or 14.8 M NAND2 equivalents
   with `G=8`; 43 mm2 of it is the decode matrix. With `G=4`, 33.3 mm2 or 8.9 M. Matrix memory
   (2 x 128 KB) and 9 KB of small memories are not included. The slowest logic is 5.2 ns, without
   wires, clock-to-output or setup. This is a 130 nm process; no advanced node has been tried and
