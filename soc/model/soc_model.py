@@ -211,6 +211,10 @@ def tables():
                           for n in (256, 512, 1024) for c in (KVC_33, KVC_33_DIRECT)]
     out["klt_full_memory"] = [dict(run(s, LLAMA_8B, c, 32768, max_batch(s, LLAMA_8B, c, 32768)), macs=n)
                               for n in (512, 768) for s in (replace(SOC_HBM, macs=n),) for c in (KLT, KLT_HALF, KLT_ROTATED)]
+    # The whole chip keeps its multipliers and network width; only the number of KV units changes.
+    out["klt_tiles"] = [dict(run(replace(SOC_HBM, tiles=n, macs=768 * 32 // n, noc_bytes=64 * 32 // n), LLAMA_8B, c,
+                                 32768, max_batch(SOC_HBM, LLAMA_8B, c, 32768)), tiles=n)
+                        for n in (16, 20, 24, 28, 32) for c in (KLT, KLT_HALF)]
     return out
 
 
