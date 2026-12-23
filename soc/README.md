@@ -15,11 +15,11 @@ The architecture and the reasons behind it: https://claude.ai/artifact/BQz1wNR9y
 Only needs Python 3. The numbers are upper bounds: memory, KV units, matrix units and network are
 assumed to overlap perfectly.
 
-The model covers two codec formats. The 5.12x one, with the Walsh-Hadamard transform, is what the
-RTL here implements; it lowers accuracy on reading questions by about 6 points on Qwen2.5-1.5B and
+The model covers two codec formats. The 5.12x one, with the Walsh-Hadamard transform, is what `kva`
+implements; it lowers accuracy on reading questions by about 6 points on Qwen2.5-1.5B and
 Llama-3.2-1B. The 4.1x one (`KLT`), with a learned 128x128 basis, loses less but stores K without
 its rotary rotation. K then has to be decompressed, at 16,384 multiplications per block, and only V
-can be used as codes. This is the format chosen for the next version.
+can be used as codes. This is the chosen format, and `kvt_top` implements it.
 
 ## Direct attention engine for the 5.12x format (`kva`)
 
@@ -52,12 +52,46 @@ per cycle, so a block takes two cycles. K is decompressed by the codec instead.
 
 `model/kva_vsum_model.py` is the bit-exact definition.
 
+## KV unit of a tile for the 4.1x format (`kvt_top`)
+
+`rtl/kvt_top.sv` joins the codec (`kvm_top`) to `kva_vsum`. It writes raw blocks as compressed memory
+words, decodes K, and turns stored V plus attention weights into four finished BF16 sums. K and V run
+at the same time. Comments in the file describe every port.
+
+- Outside this unit: scoring K, softmax, addresses, and the tokens stored raw.
+- Each head is its own run, because one command sums blocks of one matrix.
+- `wh_exp` reports the exponent of every block written. Keep the largest per run: a later V command
+  needs it as `vc_eref`.
+- The headroom of a matrix goes into bits [122:120] of its scalar table word.
+
+Rate with the calibrated tables of either test model, runs of 1,500 tokens and no stalls:
+
+| decoder | cycles per pair of K and V blocks | codec logic, sky130 | chip upper bound, 32 / 24 units |
+|---|---|---|---|
+| `G=8`, 64 components per cycle | 2.02 | 14.8 M NAND2 | 1,373 / 1,373 tokens/s |
+| `G=4`, 32 components per cycle | 4.03 | 8.9 M NAND2 | 954 / 715 tokens/s |
+
+**Use `G=8`, and 24 units rather than 32.** Halving the decoder saves 40% of the codec but half of its
+rate. 24 full-rate units still keep up with one HBM4 stack; 16 of them match 32 half-rate units with
+17% less codec logic. The chip bounds are from `soc_model.py` (Llama-3.1-8B, 32K context, full
+memory) with the same total of multipliers and network width.
+
+The decoder matrix takes 8.4 nJ per K block at 45 nm, the same at either rate (`syn/decode.sh`;
+Gaussian data, without wires, glitches, clock tree or the reads of the matrix memory). At
+1,373 tokens/s that is about 97 W at 45 nm. An advanced node will need far less, but how much has not
+been measured.
+
 ## Tests and synthesis
 
     soc/tb/run.sh        # engine alone, random and corner cases, random back-pressure
     soc/tb/run_kvc.sh    # behind the codec's code reader, from packed memory words
     soc/tb/run_vsum.sh   # kva_vsum alone
+    soc/tb/run_tile.sh   # kvt_top: raw blocks to memory words, back to decoded K and finished V sums
+    python3 soc/tb/faults.py vsum|tile   # do the tests notice broken RTL?
     LIB=cells.lib SV2V=sv2v STA=sta soc/syn/run.sh OUT_DIR    # area, delay and energy
+    LIB=cells.lib SV2V=sv2v STA=sta soc/syn/decode.sh OUT_DIR # one row of the 4.1x decoder matrix
 
 The tests need Verilator, numpy and a C++ compiler. `syn/run.sh` also maps the conventional
 alternative for the 5.12x format, the codec's decompressor followed by BF16 lanes, for comparison.
+
+[NOTES.md](NOTES.md) (in Chinese) has tool versions, the reasons behind the design, and what is left to do.
