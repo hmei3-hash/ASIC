@@ -19,10 +19,10 @@ one() {
     echo "G=$g seed $1 $("$out/obj$g/tb_tile" "$out/v$1.bin" "$1" $stall 128 1)"
   done; done
 }
-# Rate with long runs, no stalls, and the memory share of one of 32 tiles at 85% of 2 TB/s
+# Rate with long runs, no stalls, and the memory share of one of 32 and of 24 tiles at 85% of 2 TB/s
 rate() {
   python3 -B gen_tile.py "$out/r.bin" 99 6 1500 ${REAL:-}
-  for g in 8 4; do for bytes in 54 128; do
+  for g in 8 4; do for bytes in 54 73 128; do
     echo "G=$g rate $("$out/obj$g/tb_tile" "$out/r.bin" 1 0 $bytes 0)"
   done; done
 }
@@ -35,4 +35,4 @@ while [ $s -le "$seeds" ]; do
 done
 wait
 cat "$out"/s[0-9]*.txt "$out/rate.txt"
-[ "$(cat "$out"/s[0-9]*.txt "$out/rate.txt" | grep -c ' ok: ')" = $((seeds * 6 + 4)) ]
+[ "$(cat "$out"/s[0-9]*.txt "$out/rate.txt" | grep -c ' ok: ')" = $((seeds * 6 + 6)) ]

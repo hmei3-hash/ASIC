@@ -117,7 +117,10 @@ KLT_ROTATED = Codec("klt 4.1x, K rotated", KLT_BYTES, KLT_BYTES, direct_k=True, 
 CODECS = (RAW, LOSSLESS, INT8, KVC_44, KVC_33, KVC_42, KVC_44_DIRECT, KVC_33_DIRECT, KLT, KLT_ROTATED)
 
 # One HBM4 stack (2 TB/s, JESD270-4) and a 256-bit LPDDR5X-8533 board.
-SOC_HBM = Soc("H1: 1x HBM4", 32, 512, 1.0, 2048, 48)
+# 24 tiles with the full-rate 4.1x decoder is our working default; it has not been confirmed as final.
+# The earlier 32-tile chip stays for comparison, with the same number of MACs in total.
+SOC_HBM = Soc("H1: 1x HBM4, 24 tiles", 24, 1024, 1.0, 2048, 48, noc_bytes=128)
+SOC_HBM_32 = Soc("H1: 1x HBM4, 32 tiles", 32, 768, 1.0, 2048, 48)
 SOC_LPDDR = Soc("L1: LPDDR5X-256", 4, 512, 1.0, 273, 64)
 
 WEIGHT_BYTES = 1.0             # 8-bit weights
@@ -201,17 +204,19 @@ def tables():
     out["best_batch"] = [r for s, m, ctx in ((SOC_HBM, LLAMA_8B, 32768), (SOC_HBM, LLAMA_8B, 131072),
                                              (SOC_HBM, QWEN3_30B_A3B, 32768), (SOC_LPDDR, LLAMA_8B, 32768))
                          for c in CODECS if (r := best_batch(s, m, c, ctx, 10 if s is SOC_HBM else 2))]
+    out["best_batch_32_tiles"] = [best_batch(SOC_HBM_32, LLAMA_8B, c, 32768, 10) for c in CODECS]
     out["context"] = [run(SOC_HBM, LLAMA_8B, c, ctx, 8)
                       for ctx in (2048, 8192, 32768, 65536) for c in (RAW, INT8, KVC_33)]
-    out["tiles"] = [dict(run(replace(SOC_HBM, tiles=n), LLAMA_8B, KVC_33_DIRECT, 32768, 32), tiles=n)
+    # Sizing studies, one parameter at a time, around the 32-tile chip.
+    out["tiles"] = [dict(run(replace(SOC_HBM_32, tiles=n, macs=512), LLAMA_8B, KVC_33_DIRECT, 32768, 32), tiles=n)
                     for n in (8, 16, 24, 32, 40, 48, 64)]
-    out["placement"] = [run(SOC_HBM, LLAMA_8B, replace(KVC_33, in_tile=p, name=KVC_33.name + n), 32768, 32)
+    out["placement"] = [run(SOC_HBM_32, LLAMA_8B, replace(KVC_33, in_tile=p, name=KVC_33.name + n), 32768, 32)
                         for p, n in ((True, " in tile"), (False, " at memory"))]
-    out["matrix_size"] = [dict(run(replace(SOC_HBM, macs=n), LLAMA_8B, c, 32768, 37), macs=n)
+    out["matrix_size"] = [dict(run(replace(SOC_HBM_32, macs=n), LLAMA_8B, c, 32768, 37), macs=n)
                           for n in (256, 512, 1024) for c in (KVC_33, KVC_33_DIRECT)]
     out["klt_full_memory"] = [dict(run(s, LLAMA_8B, c, 32768, max_batch(s, LLAMA_8B, c, 32768)), macs=n)
-                              for n in (512, 768) for s in (replace(SOC_HBM, macs=n),) for c in (KLT, KLT_HALF, KLT_ROTATED)]
-    # The whole chip keeps its multipliers and network width; only the number of KV units changes.
+                              for n in (512, 768) for s in (replace(SOC_HBM_32, macs=n),) for c in (KLT, KLT_HALF, KLT_ROTATED)]
+    # Around either chip: total multipliers and network width stay as in the 32-tile one.
     out["klt_tiles"] = [dict(run(replace(SOC_HBM, tiles=n, macs=768 * 32 // n, noc_bytes=64 * 32 // n), LLAMA_8B, c,
                                  32768, max_batch(SOC_HBM, LLAMA_8B, c, 32768)), tiles=n)
                         for n in (16, 20, 24, 28, 32) for c in (KLT, KLT_HALF)]
@@ -223,15 +228,14 @@ if __name__ == "__main__":
     ap.add_argument("--json")
     args = ap.parse_args()
     result = tables()
-    for s in (SOC_HBM, SOC_LPDDR):
+    for s in (SOC_HBM, SOC_HBM_32, SOC_LPDDR):
         print(f"{s.name}: {s.tiles} tiles, {s.tflops:.1f} TFLOPS BF16, {s.mem_gbs} GB/s, {s.mem_gb} GB, "
               f"prefill of 32768 tokens on {LLAMA_8B.name} at least {prefill_seconds(s, LLAMA_8B, 32768):.1f} s")
     for name, rows in result.items():
         show(name, rows)
-    wide = replace(SOC_HBM, macs=768)
-    batch = max_batch(wide, LLAMA_8B, KLT, 32768)
-    print(f"\n{KLT.name}, batch {batch}, {wide.macs} MACs per tile: decompressing K keeps "
-          f"{inverse_macs_per_cycle(wide, LLAMA_8B, KLT, 32768, batch):.0f} 8-bit multipliers busy per tile")
+    batch = max_batch(SOC_HBM, LLAMA_8B, KLT, 32768)
+    print(f"\n{KLT.name}, batch {batch}, {SOC_HBM.tiles} tiles: decompressing K keeps "
+          f"{inverse_macs_per_cycle(SOC_HBM, LLAMA_8B, KLT, 32768, batch):.0f} 8-bit multipliers busy per tile")
     if args.json:
         with open(args.json, "w") as f:
             json.dump(result, f, indent=1)
