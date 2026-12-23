@@ -71,10 +71,15 @@ Rate with the calibrated tables of either test model, runs of 1,500 tokens and n
 | `G=8`, 64 components per cycle | 2.02 | 14.8 M NAND2 | 1,373 / 1,373 tokens/s |
 | `G=4`, 32 components per cycle | 4.03 | 8.9 M NAND2 | 954 / 715 tokens/s |
 
-**Use `G=8`, and 24 units rather than 32.** Halving the decoder saves 40% of the codec but half of its
-rate. 24 full-rate units still keep up with one HBM4 stack; 16 of them match 32 half-rate units with
-17% less codec logic. The chip bounds are from `soc_model.py` (Llama-3.1-8B, 32K context, full
-memory) with the same total of multipliers and network width.
+**The default is `G=8` with 24 units.** We chose it as a working default; it is not confirmed as
+final. Halving the decoder saves 40% of the codec but half of its rate. 24 full-rate units still
+keep up with one HBM4 stack; 16 of them match 32 half-rate units with 17% less codec logic. The chip
+bounds are from `soc_model.py` (Llama-3.1-8B, 32K context, full memory) with the same total of
+multipliers. `SOC_HBM` is the 24-unit chip and `SOC_HBM_32` the earlier one.
+
+24 units leave little margin: the KV units need 24.5 ms per step and the memory 25.5 ms. They also
+need a network port of 128 bytes per cycle; with 64 bytes the bound falls to 1,211 tokens/s. With 24
+units the 5.12x format is limited by its KV units, to 1,431 tokens/s instead of 1,725.
 
 The decoder matrix takes 8.4 nJ per K block at 45 nm, the same at either rate (`syn/decode.sh`;
 Gaussian data, without wires, glitches, clock tree or the reads of the matrix memory). At

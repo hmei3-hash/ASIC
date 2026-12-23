@@ -5,7 +5,7 @@
 ## 状态
 
 - `kvt_top`（KV 单元）已接好并通过仿真：压缩单元 `kvm_top` + V 累加引擎 `kva_vsum`。
-- 需要 PR 3 里的 `kvm_reader` 修复。没有它，`run_tile.sh` 的种子 4 会卡死，因为前 8 组全是 8 bit 时，第一拍要 66 字节，而旧缓冲收不下。
+- 用到了 PR 3 里的 `kvm_reader` 修复（已合并）。没有它，`run_tile.sh` 的种子 4 会卡死，因为前 8 组全是 8 bit 时，第一拍要 66 字节，而旧缓冲收不下。
 - 没有布局布线、FPGA、形式验证或门级仿真，仓库也没有 CI，测试要手动跑。
 
 ## 环境
@@ -26,7 +26,7 @@ OpenROAD 包：`https://conda.anaconda.org/litex-hub/linux-64/openroad-2.0_12381
 在仓库根目录：
 
     python3 soc/model/soc_model.py                       # 性能模型，全部表格
-    (cd soc/model && python3 -m unittest)                # 8 个测试
+    (cd soc/model && python3 -m unittest)                # 9 个测试
     soc/tb/run.sh                                        # kva，5.1 倍格式
     soc/tb/run_kvc.sh                                    # kva 接压缩单元的拆包器
     soc/tb/run_vsum.sh                                   # kva_vsum
@@ -51,7 +51,7 @@ OpenROAD 包：`https://conda.anaconda.org/litex-hub/linux-64/openroad-2.0_12381
 6. **步长不进累加器。** 每个分量的步长是固定的，累加后由压缩单元乘一次。
 7. **`headroom`。** 压缩单元的步长乘法是按单个块定的位宽。累加后任何分量都可能最大，不留余量会削顶：实测约 80% 的和受影响，误差 9% 到 14%。每张矩阵存 3 bit，放在标量表的 [122:120]。
 8. **每个头单独存成一段。** 一条 V 命令只能累加同一张矩阵的块。
-9. **全速解压（`G=8`），24 个单元。** 半速版只省 40% 逻辑，却少一半速度。24 个全速单元已能跟上一颗 HBM4。这是建议，用户还没有确认；模型默认值仍是 32 个。
+9. **全速解压（`G=8`），24 个单元。** 半速版只省 40% 逻辑，却少一半速度。24 个全速单元已能跟上一颗 HBM4。这是我们选的默认值，**用户还没有确认**。模型里 `SOC_HBM` 是 24 个单元，`SOC_HBM_32` 保留 32 个单元的结果。余量不大：每步 KV 单元要 24.5 ms，读内存要 25.5 ms；每个单元的网络口也要从每拍 64 字节加宽到 128 字节。
 10. **CPU 用现成的 Cheshire/CVA6。** 自研力量放在 KV 单元。还没有开始集成。
 
 ## 接口约定
@@ -92,8 +92,8 @@ OpenROAD 包：`https://conda.anaconda.org/litex-hub/linux-64/openroad-2.0_12381
 
 ## 建议的下一步
 
-1. 合并 PR 3，再合并 PR 4。
-2. 确认 24 个全速单元的建议，然后更新模型默认值和架构文档。
+1. ~~合并 PR 3 和 PR 4。~~ 已于 2026-12-23 合并。
+2. 请用户确认 24 个全速单元这个默认值。
 3. 降低解压矩阵的功耗。先用真实数据重测，再试更窄的系数或分量，每次改动都要重测正确率。
 4. 写 K 打分和 softmax，在 RTL 里跑通一个头的完整注意力。
 5. 写 KV DMA，再接 Cheshire。
