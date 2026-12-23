@@ -133,15 +133,16 @@ module kvm_reader #(
     end
   end
 
-  // Byte buffer
-  logic [1023:0] buf_q, buf_pop;
+  // Byte buffer: 129 bytes. The widest beat is 66 bytes (header and 8 groups of 8-bit codes),
+  // so a word must still be accepted when 65 are held.
+  logic [1031:0] buf_q, buf_pop;
   logic [7:0]    cnt, cnt_pop;
   logic          skip, push, en;
   logic [5:0]    offset;
   assign take     = d_valid && en && cnt >= {1'b0, d_need};
   assign cnt_pop  = take ? cnt - {1'b0, d_need} : cnt;
   assign buf_pop  = take ? buf_q >> {d_need, 3'b0} : buf_q;
-  assign in_ready = draining && !seen_last && cnt_pop <= 8'd64;
+  assign in_ready = draining && !seen_last && cnt_pop <= 8'd65;
   assign push     = in_valid && in_ready;
   always_ff @(posedge clk or negedge rst_n)
     if (!rst_n) begin
@@ -156,10 +157,10 @@ module kvm_reader #(
       if (push) seen_last <= in_last;
       if (push && skip) begin
         cnt   <= 8'd64 - {2'b0, offset};
-        buf_q <= {512'b0, in_data} >> {offset, 3'b0};
+        buf_q <= {520'b0, in_data} >> {offset, 3'b0};
       end else if (push) begin
         cnt   <= cnt_pop + 8'd64;
-        buf_q <= buf_pop | ({512'b0, in_data} << {cnt_pop[6:0], 3'b0});
+        buf_q <= buf_pop | ({520'b0, in_data} << {cnt_pop[6:0], 3'b0});
       end else begin
         cnt   <= cnt_pop;
         buf_q <= buf_pop;

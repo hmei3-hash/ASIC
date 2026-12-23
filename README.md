@@ -67,7 +67,7 @@ Larger models, longer contexts and long-form reasoning have not been tested.
   stalls: random matrices and data with awkward values, and recorded KV data with calibrated
   tables of both models. Of 12 bugs injected on purpose, 11 were caught; the other cannot
   change an output.
-- **Synthesis, pre-layout, sky130 HD, typical corner:** 55.4 mm2 or 14.8 M NAND2 equivalents
+- **Synthesis, pre-layout, sky130 HD, typical corner:** 55.5 mm2 or 14.8 M NAND2 equivalents
   with `G=8`; 43 mm2 of it is the decode matrix. With `G=4`, 33.3 mm2 or 8.9 M. Matrix memory
   (2 x 128 KB) and 9 KB of small memories are not included. The slowest logic is 5.2 ns, without
   wires, clock-to-output or setup. This is a 130 nm process; no advanced node has been tried and
