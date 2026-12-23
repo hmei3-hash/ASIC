@@ -1,0 +1,6 @@
+{
+  "cl": "cl_fv_smoke",
+  "top": "smoke_top",
+  "sources": ["rtl/common/*.sv", "rtl/smoke/*.sv"],
+  "clock_recipe_b": "B0"
+}
