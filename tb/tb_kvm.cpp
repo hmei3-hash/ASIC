@@ -1,5 +1,6 @@
 // Self-checking test of kvm_top against vectors from the reference model (tb/gen_kvm.py).
 //   write path: every memory word and last flag, behind a random offset and head; Inf/NaN pulses
+//   wh port   : matrix and header exponent of every block written
 //   rd path   : whole runs, then random stretches of blocks inside runs, decoded
 //   cq path   : the same kind of reads on the code port, at the same time
 //   ac path   : component sums, mixed into the inverse transform with the rd traffic
@@ -130,6 +131,7 @@ int main(int argc, char** argv) {
   size_t rc = 0, rb = 0, ri = 0, db = 0, di = 0;                      // rd path
   size_t vc = 0, vb = 0, vi = 0, cb = 0, ci = 0, cbeat = 0;           // cq path
   size_t sb = 0, sbeat = 0, sd = 0;                                   // ac path
+  size_t hb = 0, hi = 0, blocks_h = 0;                                // wh port
   size_t nf_want = 0, nf_got = 0, blocks_in = 0, blocks_out = 0, blocks_c = 0;
   uint64_t cyc = 0, idle = 0, wr0 = 0, wr1 = 0, rd0 = 0, rd1 = 0, mw0 = 0, mr0 = 0;
   while (mb < runs.size() || db < reads.size() || cb < creads.size() || sd < sums.size()) {
@@ -179,6 +181,15 @@ int main(int argc, char** argv) {
     bool f_ac = d.ac_valid && d.ac_ready, f_mw = d.mw_valid && d.mw_ready, f_rd = d.rd_valid && d.rd_ready;
     bool f_cq = d.cq_valid && d.cq_ready, l_mr = d.mr_last, l_vr = d.vr_last;
     nf_got += d.wr_nonfinite;
+    if (d.wh_valid) {
+      if (hb >= runs.size()) fail("extra header pulse", hb, hi);
+      else {
+        const Run& r = runs[hb];
+        if (d.wh_mat != r.mat[hi] || d.wh_exp != r.header[hi] >> 8) fail("header pulse", hb, hi);
+        blocks_h++;
+        if (++hi == r.n) { hi = 0; hb++; }
+      }
+    }
     if (f_wr) {
       nf_want += runs[wb].nonfinite[wi];
       if (!blocks_in++) wr0 = cyc;
@@ -249,6 +260,7 @@ int main(int argc, char** argv) {
     if (f_ac) d.ac_valid = 0;
     cyc++;
   }
+  if (blocks_h != blocks_in) { printf("MISMATCH header pulses: %zu, expected %zu\n", blocks_h, blocks_in); errors++; }
   if (nf_got != nf_want) { printf("MISMATCH non-finite pulses: %zu, expected %zu\n", nf_got, nf_want); errors++; }
   printf("%s G=%d stall %u%%: %zu written, %zu decoded, %zu as codes, %zu sums; %.2f cycles/block in, %.2f out; latency %lu/%lu: %s\n",
          argv[1], G, stall, blocks_in, blocks_out, blocks_c, sd, double(wr1 - wr0) / std::max<size_t>(blocks_in - 1, 1),

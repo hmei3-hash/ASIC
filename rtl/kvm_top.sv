@@ -40,6 +40,9 @@ module kvm_top #(
   output logic                              wr_ready,
   input  logic [kvm_pkg::RAW_W-1:0]         wr_data,
   output logic                              wr_nonfinite,
+  output logic                              wh_valid,     // pulse per encoded block, in order
+  output logic [MW-1:0]                     wh_mat,       // its matrix
+  output logic [7:0]                        wh_exp,       // its header exponent, 0 if all zero
   output logic                              mw_valid,
   input  logic                              mw_ready,
   output logic [kvm_pkg::MEM_W-1:0]         mw_data,
@@ -121,6 +124,7 @@ module kvm_top #(
     .cmd_valid(go_w), .cmd_ready(ec_ready), .cmd_base(wc_base), .cmd_first(wc_first), .cmd_len(wc_len),
     .cmd_blocks(wc_blocks), .cmd_rot(wc_rot), .cmd_pos(wc_pos),
     .in_valid(wr_valid), .in_ready(wr_ready), .in_data(wr_data), .nonfinite(wr_nonfinite),
+    .hd_valid(wh_valid), .hd_mat(wh_mat), .hd_exp(wh_exp),
     .out_valid(e_valid), .out_ready(e_ready), .out_data(e_data), .out_bytes(e_bytes), .out_last(e_last));
   kvc_fifo2 #(.W(85)) u_wfifo (
     .clk, .rst_n, .in_valid(e_valid), .in_ready(e_ready), .in_data({e_last, e_bytes, e_data}),

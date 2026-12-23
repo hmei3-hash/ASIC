@@ -34,6 +34,9 @@ module kvm_encoder #(
   output logic                      in_ready,
   input  logic [kvm_pkg::RAW_W-1:0] in_data,
   output logic                      nonfinite,   // pulse per block that held Inf/NaN
+  output logic                      hd_valid,    // pulse per block, in order, ahead of its bytes
+  output logic [MW-1:0]             hd_mat,
+  output logic [7:0]                hd_exp,      // header exponent, 0 for a zero block
   output logic                      out_valid,
   input  logic                      out_ready,
   output logic [79:0]               out_data,    // up to 10 bytes, zero above out_bytes
@@ -474,6 +477,10 @@ module kvm_encoder #(
       hd100   <= live99 ? hd99 : 16'd0;
       hd101   <= hd100;
     end
+
+  assign hd_valid = en && vld[101] && ctl[101*CT+:4] == 4'd0;
+  assign hd_mat   = ctl[101*CT+4+:MW];
+  assign hd_exp   = hd101[15:8];
 
   // s 102: the group's bytes, behind the header in the first beat
   logic [63:0] g101;

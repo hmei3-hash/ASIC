@@ -5,7 +5,8 @@
 //           9-12 decoder means, 13-16 encoder means, 17 quantiser gains.
 //           All 16 bits per entry; encoder means in RoPE pair order, the rest in natural order.
 //           Scalars: [63:0] group widths (4 bits each, never increasing), [68:64] ds, [80:69] de, [92:81] dec_me,
-//           [107:96] ee, [119:108] enc_me; names as in model/kvm_model.py. Scales: {es, em}.
+//           [107:96] ee, [119:108] enc_me,
+//           [122:120] free for the attention engine, ignored here; names as in model/kvm_model.py. Scales: {es, em}.
 //   kind 2: rotation frequencies, words 0-3
 // This module only splits the write strobe.
 module kvm_tables (
