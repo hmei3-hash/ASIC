@@ -87,8 +87,11 @@ been measured.
     soc/tb/run_kvc.sh    # behind the codec's code reader, from packed memory words
     soc/tb/run_vsum.sh   # kva_vsum alone
     soc/tb/run_tile.sh   # kvt_top: raw blocks to memory words, back to decoded K and finished V sums
+    python3 soc/tb/faults.py vsum|tile   # do the tests notice broken RTL?
     LIB=cells.lib SV2V=sv2v STA=sta soc/syn/run.sh OUT_DIR    # area, delay and energy
     LIB=cells.lib SV2V=sv2v STA=sta soc/syn/decode.sh OUT_DIR # one row of the 4.1x decoder matrix
 
 The tests need Verilator, numpy and a C++ compiler. `syn/run.sh` also maps the conventional
 alternative for the 5.12x format, the codec's decompressor followed by BF16 lanes, for comparison.
+
+[NOTES.md](NOTES.md) (in Chinese) has tool versions, the reasons behind the design, and what is left to do.
